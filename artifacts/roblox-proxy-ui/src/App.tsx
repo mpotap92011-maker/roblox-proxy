@@ -1,102 +1,175 @@
+import { useState } from "react";
+
+const DEV_DOMAIN = "3b720225-74b0-4612-8c93-46f478cc12cb-00-1vnshtekyogp8.picard.replit.dev";
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button
+      onClick={copy}
+      style={{
+        background: copied ? "#16a34a" : "#2563eb",
+        color: "#fff",
+        border: "none",
+        borderRadius: 6,
+        padding: "6px 14px",
+        cursor: "pointer",
+        fontSize: 13,
+        fontWeight: 600,
+        transition: "background 0.2s",
+      }}
+    >
+      {copied ? "✓ Скопировано!" : "Копировать"}
+    </button>
+  );
+}
+
 function App() {
-  const domain = window.location.origin;
-  const endpoint = `${domain}/api/roblox/gamepasses/:userId`;
+  const isLive = !window.location.hostname.includes("localhost");
+  const domain = isLive ? window.location.origin : `https://${DEV_DOMAIN}`;
+  const apiUrl = `${domain}/api/roblox/gamepasses/`;
 
   const luaCode = `local HttpService = game:GetService("HttpService")
 
--- URL вашего прокси-сервера
-local SERVER_URL = "${domain}/api/roblox/gamepasses/"
+-- Вставьте ваш URL ниже
+local PROXY_URL = "${apiUrl}"
 
 local function getGamepasses(userId)
     local ok, resp = pcall(function()
-        return HttpService:GetAsync(SERVER_URL .. tostring(userId))
+        return HttpService:GetAsync(PROXY_URL .. tostring(userId))
     end)
     if not ok then
-        warn("Ошибка запроса:", resp)
+        warn("[GamepassProxy] Ошибка:", resp)
         return {}
     end
     local data = HttpService:JSONDecode(resp)
     return data.gamepasses or {}
 end
 
--- Вызывается когда игрок занимает стенд (Claim)
-local function onStandClaimed(userId)
-    local gamepasses = getGamepasses(userId)
+-- Пример использования: вызывается когда игрок занимает стенд
+local function onStandClaimed(player)
+    local gamepasses = getGamepasses(player.UserId)
+
     for i, pass in ipairs(gamepasses) do
-        print(pass.gamepassId, pass.name, pass.price)
-        -- Используйте pass.iconImageUrl для иконки кнопки
+        -- Создайте кнопку на стенде для каждого геймпасса
+        print(string.format(
+            "[%d] %s — %s R$",
+            pass.gamepassId,
+            pass.name,
+            tostring(pass.price)
+        ))
+        -- pass.gamepassId  → ID для MarketplaceService:PromptGamePassPurchase
+        -- pass.name        → название для текста кнопки
+        -- pass.price       → цена в робуксах
+        -- pass.iconImageUrl → ссылка на иконку для ImageLabel
     end
-end`;
+end
+
+-- Покупка геймпасса по кнопке:
+-- local MarketplaceService = game:GetService("MarketplaceService")
+-- MarketplaceService:PromptGamePassPurchase(player, pass.gamepassId)`;
 
   return (
-    <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 800, margin: "0 auto", padding: "40px 20px", color: "#1a1a1a" }}>
-      <div style={{ background: "#1a1a2e", color: "#fff", borderRadius: 12, padding: "32px 40px", marginBottom: 32 }}>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Roblox Gamepass Proxy</h1>
-        <p style={{ margin: "12px 0 0", color: "#a0aec0", fontSize: 16 }}>
-          Прокси-сервер для получения геймпассов игрока Roblox (аналог Pls Donate)
+    <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 820, margin: "0 auto", padding: "40px 20px", color: "#1a1a1a" }}>
+
+      {/* Header */}
+      <div style={{ background: "#0f172a", color: "#fff", borderRadius: 14, padding: "32px 40px", marginBottom: 32 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 8px #22c55e" }} />
+          <span style={{ color: "#86efac", fontSize: 14, fontWeight: 600 }}>Сервер работает</span>
+        </div>
+        <h1 style={{ margin: 0, fontSize: 30, fontWeight: 700 }}>Roblox Gamepass Proxy</h1>
+        <p style={{ margin: "10px 0 0", color: "#94a3b8", fontSize: 16 }}>
+          Прокси-сервер для получения геймпассов игрока — аналог Pls Donate
         </p>
       </div>
 
-      <section style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Эндпоинт</h2>
-        <div style={{ background: "#f4f4f4", borderRadius: 8, padding: "14px 20px", fontFamily: "monospace", fontSize: 14, wordBreak: "break-all" }}>
-          <span style={{ color: "#16a34a", fontWeight: 600 }}>GET</span>{"  "}
-          {endpoint}
+      {/* URL Box */}
+      <div style={{ background: "#f8fafc", border: "2px solid #2563eb", borderRadius: 10, padding: "20px 24px", marginBottom: 32 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: "#2563eb", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          Твой рабочий URL для Lua-скрипта
         </div>
-      </section>
+        <div style={{ fontFamily: "monospace", fontSize: 14, color: "#1e293b", wordBreak: "break-all", marginBottom: 12, background: "#fff", padding: "10px 14px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
+          {apiUrl}<span style={{ color: "#94a3b8" }}>:userId</span>
+        </div>
+        <CopyButton text={apiUrl} />
+      </div>
 
-      <section style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Пример ответа</h2>
-        <pre style={{ background: "#f4f4f4", borderRadius: 8, padding: "16px 20px", fontSize: 13, overflow: "auto", margin: 0 }}>{`{
-  "userId": 123456,
-  "gamepasses": [
-    {
-      "gamepassId": 111,
-      "name": "VIP",
-      "price": 100,
-      "iconImageUrl": "https://www.roblox.com/...",
-      "purchaseUrl": "https://www.roblox.com/game-pass/111/redirect",
-      "gameName": "My Game",
-      "rootPlaceId": 333
-    }
-  ]
-}`}</pre>
-      </section>
-
-      <section style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Lua-скрипт для Roblox Studio</h2>
-        <p style={{ color: "#555", marginTop: 0, marginBottom: 12 }}>
-          Вставьте в <strong>ServerScript</strong> (ServerScriptService). Включите HTTP-запросы: <em>Game Settings → Security → Allow HTTP Requests ✓</em>
+      {/* Lua Code */}
+      <div style={{ marginBottom: 32 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <h2 style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>Lua-скрипт для Roblox Studio</h2>
+          <CopyButton text={luaCode} />
+        </div>
+        <p style={{ color: "#64748b", fontSize: 14, marginBottom: 12, marginTop: 0 }}>
+          Вставьте в <strong>Script</strong> внутри <strong>ServerScriptService</strong>.
+          Перед использованием включите HTTP: <em>Game Settings → Security → Allow HTTP Requests ✓</em>
         </p>
-        <pre style={{ background: "#1a1a2e", color: "#e2e8f0", borderRadius: 8, padding: "16px 20px", fontSize: 13, overflow: "auto", margin: 0 }}>{luaCode}</pre>
-      </section>
+        <pre style={{
+          background: "#0f172a",
+          color: "#e2e8f0",
+          borderRadius: 10,
+          padding: "20px 24px",
+          fontSize: 13,
+          overflow: "auto",
+          margin: 0,
+          lineHeight: 1.6,
+        }}>{luaCode}</pre>
+      </div>
 
-      <section>
-        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Поля геймпасса</h2>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+      {/* Fields table */}
+      <div style={{ marginBottom: 32 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Поля каждого геймпасса в ответе</h2>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, borderRadius: 8, overflow: "hidden", border: "1px solid #e2e8f0" }}>
           <thead>
-            <tr style={{ background: "#f4f4f4" }}>
-              <th style={{ padding: "10px 14px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>Поле</th>
-              <th style={{ padding: "10px 14px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>Описание</th>
+            <tr style={{ background: "#f1f5f9" }}>
+              <th style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#475569" }}>Поле</th>
+              <th style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#475569" }}>Описание</th>
             </tr>
           </thead>
           <tbody>
             {[
-              ["gamepassId", "ID геймпасса для отображения кнопки покупки"],
-              ["name", "Название геймпасса"],
-              ["price", "Цена в робуксах (null = бесплатно)"],
-              ["iconImageUrl", "URL иконки для кнопки стенда"],
-              ["purchaseUrl", "Ссылка на страницу покупки"],
+              ["gamepassId", "ID геймпасса → передай в MarketplaceService:PromptGamePassPurchase"],
+              ["name", "Название геймпасса → текст кнопки на стенде"],
+              ["price", "Цена в робуксах (может быть nil)"],
+              ["iconImageUrl", "URL иконки → вставь в ImageLabel.Image"],
+              ["purchaseUrl", "Прямая ссылка на покупку"],
               ["gameName", "Название игры, которой принадлежит геймпасс"],
             ].map(([field, desc], i) => (
-              <tr key={field} style={{ background: i % 2 === 0 ? "#fff" : "#f9f9f9" }}>
-                <td style={{ padding: "10px 14px", fontFamily: "monospace", color: "#2563eb", borderBottom: "1px solid #e2e8f0" }}>{field}</td>
-                <td style={{ padding: "10px 14px", color: "#444", borderBottom: "1px solid #e2e8f0" }}>{desc}</td>
+              <tr key={field} style={{ background: i % 2 === 0 ? "#fff" : "#f8fafc" }}>
+                <td style={{ padding: "11px 16px", fontFamily: "monospace", color: "#2563eb", borderTop: "1px solid #e2e8f0", fontWeight: 600 }}>{field}</td>
+                <td style={{ padding: "11px 16px", color: "#475569", borderTop: "1px solid #e2e8f0" }}>{desc}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </section>
+      </div>
+
+      {/* Example response */}
+      <div>
+        <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 12 }}>Пример ответа сервера</h2>
+        <pre style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "18px 22px", fontSize: 13, overflow: "auto", margin: 0, lineHeight: 1.6 }}>{`GET /api/roblox/gamepasses/123456
+
+{
+  "userId": 123456,
+  "gamepasses": [
+    {
+      "gamepassId": 7654321,
+      "name": "VIP Access",
+      "price": 200,
+      "iconImageUrl": "https://www.roblox.com/asset-thumbnail/image?assetId=...",
+      "purchaseUrl": "https://www.roblox.com/game-pass/7654321/redirect",
+      "gameName": "My Awesome Game",
+      "rootPlaceId": 987654
+    }
+  ]
+}`}</pre>
+      </div>
     </div>
   );
 }
