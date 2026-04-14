@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Roblox Proxy"
+version = "1.0.0"
+id = "artifacts/roblox-proxy-ui"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24559
+
+[services.development]
+run = "pnpm --filter @workspace/roblox-proxy-ui run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/roblox-proxy-ui", "run", "build" ]
+publicDir = "artifacts/roblox-proxy-ui/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24559"
+BASE_PATH = "/"
