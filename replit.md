@@ -25,3 +25,63 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+
+## Roblox Proxy API
+
+### Endpoint
+
+`GET /api/roblox/gamepasses/:userId`
+
+Returns all public gamepasses for a Roblox user across all their public games.
+
+**Response:**
+```json
+{
+  "userId": 123456,
+  "gamepasses": [
+    {
+      "gamepassId": 111,
+      "name": "VIP",
+      "price": 100,
+      "iconImageAssetId": 99999,
+      "gameId": 222,
+      "gameName": "My Game",
+      "rootPlaceId": 333,
+      "iconImageUrl": "https://www.roblox.com/asset-thumbnail/image?assetId=99999&width=150&height=150&format=png",
+      "purchaseUrl": "https://www.roblox.com/game-pass/111/redirect"
+    }
+  ]
+}
+```
+
+### Usage from Roblox Studio (Lua)
+
+```lua
+local HttpService = game:GetService("HttpService")
+
+local SERVER_URL = "https://YOUR_DOMAIN.replit.app/api/roblox/gamepasses/"
+
+local function getGamepasses(userId)
+    local url = SERVER_URL .. tostring(userId)
+    local success, response = pcall(function()
+        return HttpService:GetAsync(url)
+    end)
+    
+    if not success then
+        warn("Failed to fetch gamepasses:", response)
+        return {}
+    end
+    
+    local data = HttpService:JSONDecode(response)
+    return data.gamepasses or {}
+end
+
+-- When a player claims a stand:
+local function onStandClaimed(userId)
+    local gamepasses = getGamepasses(userId)
+    -- Display gamepasses on stand buttons
+    for i, pass in ipairs(gamepasses) do
+        print(i, pass.name, pass.price, pass.gamepassId)
+    end
+end
+```
