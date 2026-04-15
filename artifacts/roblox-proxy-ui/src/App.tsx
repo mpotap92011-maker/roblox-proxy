@@ -2,51 +2,57 @@ import { useState } from "react";
 
 const PROXY_URL = "https://3b720225-74b0-4612-8c93-46f478cc12cb-00-1vnshtekyogp8.picard.replit.dev/api/roblox/gamepasses/";
 
-const STAND_SCRIPT = `-- Script внутри Stand Part (заменяет существующий Script в Part)
--- Переименуй Part в "Stand" (Properties → Name → Stand)
-local HttpService   = game:GetService("HttpService")
-local Players       = game:GetService("Players")
+const STAND_SCRIPT = `-- Script внутри Stand (замени существующий Script в Part со стендом)
+local HttpService = game:GetService("HttpService")
+local Players     = game:GetService("Players")
 
-local stand          = script.Parent
-local prompt         = stand:WaitForChild("ProximityPrompt")
-local scrollFrame    = stand:WaitForChild("SurfaceGui")
-                           :WaitForChild("ButtonsGui")
-                           :WaitForChild("ScrollingFrame")
-local sampleButton   = scrollFrame:WaitForChild("SampleButton")
-local textCanvas     = stand:WaitForChild("TextCanvas")
+-- script.Parent = Part стенда (с ProximityPrompt)
+local standPart = script.Parent
+
+-- Ищем ProximityPrompt
+local prompt = standPart:WaitForChild("ProximityPrompt")
+
+-- Ищем ScrollingFrame рекурсивно (работает даже если структура вложена глубже)
+local scrollFrame = standPart:FindFirstChild("ScrollingFrame", true)
+if not scrollFrame then
+    error("[Stand] ScrollingFrame не найден! Проверь иерархию стенда.")
+end
+
+-- Ищем шаблон кнопки
+local sampleButton = scrollFrame:WaitForChild("SampleButton")
+
+-- Ищем TextLabel для подписи "Unclaimed Stand" (рекурсивно в TextCanvas)
+local textCanvas = standPart:FindFirstChild("TextCanvas")
+local function getStandLabel()
+    if textCanvas then
+        return textCanvas:FindFirstChildWhichIsA("TextLabel", true)
+    end
+    return nil
+end
 
 local PROXY = "${PROXY_URL}"
 local currentOwner = nil
 
--- Найти TextLabel внутри TextCanvas (для подписи "Unclaimed Stand")
-local function getLabel()
-    return textCanvas and textCanvas:FindFirstChildWhichIsA("TextLabel", true)
-end
-
--- Удалить все кнопки кроме шаблона
 local function clearButtons()
     for _, c in ipairs(scrollFrame:GetChildren()) do
-        if c:IsA("GuiObject") and c.Name ~= "SampleButton"
-           and not c:IsA("UIGridLayout") and not c:IsA("UIListLayout")
-           and not c:IsA("UIPadding") then
+        if (c:IsA("Frame") or c:IsA("TextButton") or c:IsA("ImageButton"))
+            and c.Name ~= "SampleButton" then
             c:Destroy()
         end
     end
 end
 
--- Сбросить стенд
 local function releaseStand()
     currentOwner = nil
     prompt.Enabled = true
     clearButtons()
-    local lbl = getLabel()
+    local lbl = getStandLabel()
     if lbl then lbl.Text = "Unclaimed Stand" end
 end
 
--- Запрос геймпасов через прокси
 local function fetchGamepasses(userId)
     local ok, resp = pcall(HttpService.GetAsync, HttpService,
-                            PROXY .. tostring(userId), true)
+                           PROXY .. tostring(userId), true)
     if not ok then
         warn("[Proxy] Ошибка запроса:", resp)
         return {}
@@ -59,19 +65,17 @@ local function fetchGamepasses(userId)
     return data.gamepasses or {}
 end
 
--- Когда игрок занимает стенд (ProximityPrompt)
+-- Когда игрок занимает стенд через ProximityPrompt
 prompt.Triggered:Connect(function(player)
-    if currentOwner then return end   -- стенд уже занят
+    if currentOwner then return end
     currentOwner = player
-    prompt.Enabled = false            -- отключить чтобы другие не занимали
+    prompt.Enabled = false
 
-    -- Обновить подпись стенда
-    local lbl = getLabel()
+    local lbl = getStandLabel()
     if lbl then lbl.Text = player.Name .. "'s Stand" end
 
     clearButtons()
 
-    -- Загрузить геймпасы
     local passes = fetchGamepasses(player.UserId)
 
     if #passes == 0 then
@@ -82,17 +86,11 @@ prompt.Triggered:Connect(function(player)
         local btn = sampleButton:Clone()
         btn.Name    = "GP_" .. pass.gamepassId
         btn.Visible = true
-
-        -- Сохраняем ID для LocalScript
         btn:SetAttribute("GamepassId", pass.gamepassId)
 
-        -- Иконка
         local icon = btn:FindFirstChild("Icon")
-        if icon then
-            icon.Image = pass.iconImageUrl or ""
-        end
+        if icon then icon.Image = pass.iconImageUrl or "" end
 
-        -- Текст (название + цена)
         local label = btn:FindFirstChild("TextLabel")
         if label then
             local price = pass.price and (tostring(pass.price) .. " R$") or "Free"
@@ -102,7 +100,7 @@ prompt.Triggered:Connect(function(player)
         btn.Parent = scrollFrame
     end
 
-    -- Автоматически освободить стенд когда игрок уходит
+    -- Освободить стенд когда игрок выходит
     local conn
     conn = Players.PlayerRemoving:Connect(function(p)
         if p == player then
@@ -112,73 +110,98 @@ prompt.Triggered:Connect(function(player)
     end)
 end)`;
 
-const LOCAL_SCRIPT = `-- LocalScript → StarterPlayerScripts
--- ЗАМЕНЯЕТ существующий LocalScript в StarterPlayerScripts
--- Обрабатывает клики по кнопкам геймпасов и запрашивает покупку
-local Players           = game:GetService("Players")
+const LOCAL_SCRIPT = `-- LocalScript → StarterPlayerScripts (замени старый)
+local Players            = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 
 local player = Players.LocalPlayer
 
--- Ждём стенд (убедись что Part переименован в "Stand")
-local stand = workspace:WaitForChild("Stand", 30)
-if not stand then warn("Stand not found in Workspace!"); return end
+-- Ищем ScrollingFrame рекурсивно в Workspace
+-- (работает даже если Stand — это Model с вложенным Part)
+local function findScrollingFrame()
+    -- Сначала пробуем найти через Stand напрямую
+    local stand = workspace:FindFirstChild("Stand")
+    if stand then
+        local sf = stand:FindFirstChild("ScrollingFrame", true)
+        if sf then return sf end
+    end
 
-local scrollFrame = stand
-    :WaitForChild("SurfaceGui")
-    :WaitForChild("ButtonsGui")
-    :WaitForChild("ScrollingFrame")
+    -- Если не нашли — ищем по всему Workspace
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name == "ScrollingFrame" and obj:FindFirstChild("SampleButton") then
+            return obj
+        end
+    end
+    return nil
+end
+
+-- Ждём пока загрузится мир
+local scrollFrame
+local attempts = 0
+repeat
+    scrollFrame = findScrollingFrame()
+    if not scrollFrame then task.wait(1) end
+    attempts += 1
+until scrollFrame or attempts >= 30
+
+if not scrollFrame then
+    warn("[Stand] ScrollingFrame не найден в Workspace после 30 секунд!")
+    return
+end
 
 -- Подключить кнопку геймпасса
 local function connectButton(btn)
-    if not btn:IsA("GuiButton") then return end
-    if btn.Name == "SampleButton" then return end  -- шаблон — пропустить
+    if not (btn:IsA("TextButton") or btn:IsA("ImageButton") or btn:IsA("Frame")) then return end
+    if btn.Name == "SampleButton" then return end
 
     btn.MouseButton1Click:Connect(function()
         local gpId = btn:GetAttribute("GamepassId")
         if gpId then
-            -- Запрашивает у игрока покупку геймпасса
             MarketplaceService:PromptGamePassPurchase(player, gpId)
         end
     end)
 end
 
--- Подключить уже существующие кнопки
+-- Подключить уже существующие
 for _, child in ipairs(scrollFrame:GetChildren()) do
     connectButton(child)
 end
 
--- Подключать новые кнопки по мере появления
+-- Подключать новые по мере появления
 scrollFrame.ChildAdded:Connect(connectButton)`;
 
 function CopyButton({ text, label = "Копировать" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
-      onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
-      style={{ background: copied ? "#16a34a" : "#3b82f6", color: "#fff", border: "none", borderRadius: 6, padding: "7px 16px", cursor: "pointer", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}
+      onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2500); }}
+      style={{ background: copied ? "#16a34a" : "#3b82f6", color: "#fff", border: "none", borderRadius: 6, padding: "7px 16px", cursor: "pointer", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", transition: "background 0.2s" }}
     >
       {copied ? "✓ Скопировано!" : label}
     </button>
   );
 }
 
-function CodeBlock({ code, title, note }: { code: string; title: string; note?: string }) {
+function CodeBlock({ code, title, note, warn: isWarn }: { code: string; title: string; note?: string; warn?: boolean }) {
   return (
     <div style={{ marginBottom: 32 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: note ? 6 : 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: note ? 8 : 10 }}>
         <span style={{ fontWeight: 700, fontSize: 16 }}>{title}</span>
         <CopyButton text={code} />
       </div>
-      {note && <div style={{ background: "#fef9c3", border: "1px solid #fde047", borderRadius: 6, padding: "8px 14px", fontSize: 13, color: "#713f12", marginBottom: 10 }}>{note}</div>}
-      <pre style={{ background: "#0f172a", color: "#cbd5e1", borderRadius: 10, padding: "18px 22px", fontSize: 12.5, overflow: "auto", margin: 0, lineHeight: 1.65, maxHeight: 480 }}>{code}</pre>
+      {note && (
+        <div style={{ background: isWarn ? "#fef9c3" : "#f0fdf4", border: `1px solid ${isWarn ? "#fde047" : "#86efac"}`, borderRadius: 6, padding: "9px 14px", fontSize: 13, color: isWarn ? "#713f12" : "#15803d", marginBottom: 10 }}>
+          {note}
+        </div>
+      )}
+      <pre style={{ background: "#0f172a", color: "#cbd5e1", borderRadius: 10, padding: "18px 22px", fontSize: 12.5, overflow: "auto", margin: 0, lineHeight: 1.65, maxHeight: 520 }}>{code}</pre>
     </div>
   );
 }
 
 export default function App() {
   return (
-    <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 880, margin: "0 auto", padding: "36px 20px", color: "#0f172a" }}>
+    <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 900, margin: "0 auto", padding: "36px 20px", color: "#0f172a" }}>
 
       <div style={{ background: "#0f172a", color: "#fff", borderRadius: 14, padding: "26px 34px", marginBottom: 28 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
@@ -189,41 +212,51 @@ export default function App() {
         <p style={{ margin: 0, color: "#94a3b8", fontSize: 14 }}>Аналог Pls Donate — все геймпасы игрока из всех его игр</p>
       </div>
 
+      {/* Fix explanation */}
+      <div style={{ background: "#fef2f2", border: "2px solid #fca5a5", borderRadius: 12, padding: "18px 24px", marginBottom: 28 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: "#991b1b", marginBottom: 10 }}>Исправление ошибки "Infinite yield on SurfaceGui"</div>
+        <p style={{ margin: "0 0 8px", fontSize: 14, color: "#7f1d1d" }}>
+          Твой стенд — это <strong>Model</strong> с вложенным Part. Скрипты не могли найти SurfaceGui, потому что искали только на первом уровне.
+          Новые скрипты ниже ищут <strong>рекурсивно</strong> — работают с любой структурой.
+        </p>
+        <p style={{ margin: 0, fontSize: 14, color: "#7f1d1d" }}>
+          <strong>SampleButton НЕ надо переносить в ReplicatedStorage</strong> — пусть остаётся внутри ScrollingFrame, просто Visible = false.
+        </p>
+      </div>
+
       {/* Steps */}
-      <div style={{ background: "#f0fdf4", border: "2px solid #86efac", borderRadius: 12, padding: "20px 24px", marginBottom: 28 }}>
-        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 16, color: "#15803d" }}>Что нужно сделать в Roblox Studio</div>
+      <div style={{ background: "#f0fdf4", border: "2px solid #86efac", borderRadius: 12, padding: "18px 24px", marginBottom: 28 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 14, color: "#15803d" }}>Что сделать прямо сейчас</div>
         {[
-          { step: "1", title: "Переименуй Part стенда в Stand", desc: "Нажми на Part в Explorer → Properties → Name → введи Stand" },
-          { step: "2", title: "SampleButton сделай невидимым", desc: 'Выбери SampleButton → Properties → Visible = false (это шаблон для клонирования)' },
-          { step: "3", title: "Замени Script внутри Stand Part", desc: "Открой Script который уже есть внутри Part → удали всё → вставь «Скрипт стенда» ниже" },
-          { step: "4", title: "Замени LocalScript в StarterPlayerScripts", desc: "Открой тот LocalScript (который был сломан) → удали всё → вставь «LocalScript» ниже" },
-          { step: "5", title: "Game Settings → Security → Allow HTTP Requests ✓", desc: "Без этого HTTP-запросы к серверу не работают" },
-        ].map(({ step, title, desc }) => (
-          <div key={step} style={{ display: "flex", gap: 14, marginBottom: 12, alignItems: "flex-start" }}>
-            <div style={{ width: 28, height: 28, borderRadius: "50%", background: "#16a34a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 13, flexShrink: 0 }}>{step}</div>
+          ["SampleButton → Properties → Visible = false", "Шаблон кнопки сделай невидимым"],
+          ["Script внутри Part стенда → удали всё → вставь «Скрипт стенда» ниже", "Замени Script в Part"],
+          ["LocalScript в StarterPlayerScripts → удали всё → вставь «LocalScript» ниже", "Замени LocalScript"],
+          ["Game Settings → Security → Allow HTTP Requests ✓", "HTTP должен быть включён"],
+        ].map(([desc, title], i) => (
+          <div key={i} style={{ display: "flex", gap: 14, marginBottom: i < 3 ? 12 : 0, alignItems: "flex-start" }}>
+            <div style={{ width: 26, height: 26, borderRadius: "50%", background: "#16a34a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 13, flexShrink: 0 }}>{i + 1}</div>
             <div><div style={{ fontWeight: 600, fontSize: 14 }}>{title}</div><div style={{ color: "#4b7c5a", fontSize: 13 }}>{desc}</div></div>
           </div>
         ))}
       </div>
 
       <CodeBlock
-        title="Скрипт стенда (Script внутри Stand Part)"
-        note="⚠️ Это Script (не LocalScript). Вставь внутрь твоего Part-стенда. Заменяет существующий Script там же."
+        title="Скрипт стенда (Script внутри Part)"
+        note="✅ Вставь ВНУТРЬ Part-а у которого есть ProximityPrompt (не в Model, а именно в Part). Ищет ScrollingFrame рекурсивно."
         code={STAND_SCRIPT}
       />
 
       <CodeBlock
         title="LocalScript (StarterPlayerScripts)"
-        note="⚠️ Заменяет сломанный LocalScript который был там. Удали старый код, вставь этот."
+        note="✅ Заменяет старый LocalScript. Ищет ScrollingFrame по всему Workspace — не нужно точное название."
         code={LOCAL_SCRIPT}
       />
 
-      {/* URL */}
-      <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "16px 20px" }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.06em" }}>URL прокси (уже вшит в скрипты)</div>
+      <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "14px 20px" }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.06em" }}>URL прокси (уже вшит в скрипты)</div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <code style={{ flex: 1, background: "#fff", border: "1px solid #bfdbfe", borderRadius: 6, padding: "7px 12px", fontSize: 12, color: "#1e40af", wordBreak: "break-all" }}>{PROXY_URL}</code>
-          <CopyButton text={PROXY_URL} label="Копировать" />
+          <code style={{ flex: 1, background: "#fff", border: "1px solid #bfdbfe", borderRadius: 6, padding: "6px 12px", fontSize: 12, color: "#1e40af", wordBreak: "break-all" }}>{PROXY_URL}</code>
+          <CopyButton text={PROXY_URL} label="Копировать URL" />
         </div>
       </div>
     </div>
