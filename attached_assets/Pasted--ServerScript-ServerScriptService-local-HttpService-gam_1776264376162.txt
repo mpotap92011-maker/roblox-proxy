@@ -1,0 +1,57 @@
+-- ServerScript (вставь в ServerScriptService)
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+
+local PROXY_URL = "https://3b720225-74b0-4612-8c93-46f478cc12cb-00-1vnshtekyogp8.picard.replit.dev/api/roblox/gamepasses/"
+
+-- Получить все геймпасы игрока
+local function getGamepasses(userId)
+	local ok, resp = pcall(function()
+		return HttpService:GetAsync(PROXY_URL .. tostring(userId), true)
+	end)
+	if not ok then
+		warn("[Proxy] Ошибка:", resp)
+		return {}
+	end
+	local ok2, data = pcall(HttpService.JSONDecode, HttpService, resp)
+	if not ok2 then return {} end
+	return data.gamepasses or {}
+end
+
+-- Когда игрок занимает стенд — вызови эту функцию
+-- standOwner = объект Player который занял стенд
+-- standGui = SurfaceGui / BillboardGui на стенде (твой интерфейс)
+local function onPlayerClaimStand(standOwner, standGui)
+	local gamepasses = getGamepasses(standOwner.UserId)
+
+	-- Пример: обновить кнопки на стенде
+	-- Адаптируй под свой GUI
+	for i, pass in ipairs(gamepasses) do
+		local button = standGui:FindFirstChild("Button" .. i)
+		if button then
+			button.Text = pass.name .. "\n" .. (pass.price and (pass.price .. " R$") or "Free")
+			button.Visible = true
+
+			-- Клик по кнопке = предложить купить
+			button.MouseButton1Click:Connect(function()
+				local buyer = Players:GetPlayerFromCharacter(button.Parent.Parent.Parent)
+				if buyer then
+					MarketplaceService:PromptGamePassPurchase(buyer, pass.gamepassId)
+				end
+			end)
+
+			-- Иконка геймпасса
+			local icon = button:FindFirstChild("Icon")
+			if icon and pass.iconImageUrl then
+				icon.Image = pass.iconImageUrl
+			end
+		end
+	end
+end
+
+-- ПРИМЕР подключения:
+-- Твой стенд должен вызывать onPlayerClaimStand когда игрок его занимает
+-- game.Workspace.Stand.ClaimEvent.OnServerEvent:Connect(function(player)
+--     onPlayerClaimStand(player, game.Workspace.Stand.SurfaceGui)
+-- end)
