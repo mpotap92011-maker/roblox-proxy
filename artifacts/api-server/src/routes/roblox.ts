@@ -90,7 +90,7 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
 
   const gamepassResults = await Promise.allSettled(
     games.map(async (game) => {
-      const passes = await getGamepasses(game.rootPlaceId);
+      const passes = await getGamepasses(game.id);
       return passes.map((pass) => ({
         gamepassId: pass.id,
         name: pass.displayName || pass.name,

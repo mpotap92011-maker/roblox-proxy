@@ -1,0 +1,107 @@
+-- Script внутри Stand (замени существующий Script в Part со стендом)
+local HttpService = game:GetService("HttpService")
+local Players     = game:GetService("Players")
+
+-- script.Parent = Part стенда (с ProximityPrompt)
+local standPart = script.Parent
+
+-- Ищем ProximityPrompt
+local prompt = standPart:WaitForChild("ProximityPrompt")
+
+-- Ищем ScrollingFrame рекурсивно (работает даже если структура вложена глубже)
+local scrollFrame = standPart:FindFirstChild("ScrollingFrame", true)
+if not scrollFrame then
+	error("[Stand] ScrollingFrame не найден! Проверь иерархию стенда.")
+end
+
+-- Ищем шаблон кнопки
+local sampleButton = scrollFrame:WaitForChild("SampleButton")
+
+-- Ищем TextLabel для подписи "Unclaimed Stand" (рекурсивно в TextCanvas)
+local textCanvas = standPart:FindFirstChild("TextCanvas")
+local function getStandLabel()
+	if textCanvas then
+		return textCanvas:FindFirstChildWhichIsA("TextLabel", true)
+	end
+	return nil
+end
+
+local PROXY = "https://3b720225-74b0-4612-8c93-46f478cc12cb-00-1vnshtekyogp8.picard.replit.dev/api/roblox/gamepasses/"
+local currentOwner = nil
+
+local function clearButtons()
+	for _, c in ipairs(scrollFrame:GetChildren()) do
+		if (c:IsA("Frame") or c:IsA("TextButton") or c:IsA("ImageButton"))
+			and c.Name ~= "SampleButton" then
+			c:Destroy()
+		end
+	end
+end
+
+local function releaseStand()
+	currentOwner = nil
+	prompt.Enabled = true
+	clearButtons()
+	local lbl = getStandLabel()
+	if lbl then lbl.Text = "Unclaimed Stand" end
+end
+
+local function fetchGamepasses(userId)
+	local ok, resp = pcall(HttpService.GetAsync, HttpService,
+		PROXY .. tostring(userId), true)
+	if not ok then
+		warn("[Proxy] Ошибка запроса:", resp)
+		return {}
+	end
+	local ok2, data = pcall(HttpService.JSONDecode, HttpService, resp)
+	if not ok2 then
+		warn("[Proxy] Ошибка JSON:", data)
+		return {}
+	end
+	return data.gamepasses or {}
+end
+
+-- Когда игрок занимает стенд через ProximityPrompt
+prompt.Triggered:Connect(function(player)
+	if currentOwner then return end
+	currentOwner = player
+	prompt.Enabled = false
+
+	local lbl = getStandLabel()
+	if lbl then lbl.Text = player.Name .. "'s Stand" end
+
+	clearButtons()
+
+	local passes = fetchGamepasses(player.UserId)
+
+	if #passes == 0 then
+		if lbl then lbl.Text = player.Name .. "\n(нет геймпасов)" end
+	end
+
+	for _, pass in ipairs(passes) do
+		local btn = sampleButton:Clone()
+		btn.Name    = "GP_" .. pass.gamepassId
+		btn.Visible = true
+		btn:SetAttribute("GamepassId", pass.gamepassId)
+
+		local icon = btn:FindFirstChild("Icon")
+		if icon then icon.Image = pass.iconImageUrl or "" end
+
+		local label = btn:FindFirstChild("TextLabel")
+		if label then
+			local price = pass.price and (tostring(pass.price) .. " R$") or "Free"
+			label.Text = pass.name .. "\n" .. price
+		end
+
+		btn.Parent = scrollFrame
+	end
+
+	-- Освободить стенд когда игрок выходит
+	local conn
+	conn = Players.PlayerRemoving:Connect(function(p)
+		if p == player then
+			releaseStand()
+			conn:Disconnect()
+		end
+	end)
+end)
