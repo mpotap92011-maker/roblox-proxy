@@ -144,59 +144,69 @@ local MarketplaceService = game:GetService("MarketplaceService")
 
 local player = Players.LocalPlayer
 
--- Ищем ScrollingFrame рекурсивно в Workspace
--- (работает даже если Stand — это Model с вложенным Part)
-local function findScrollingFrame()
-    -- Сначала пробуем найти через Stand напрямую
-    local stand = workspace:FindFirstChild("Stand")
-    if stand then
-        local sf = stand:FindFirstChild("ScrollingFrame", true)
-        if sf then return sf end
-    end
+-- Запоминаем подключённые кнопки и фреймы, чтобы не дублировать
+local connectedButtons = {}
+local connectedFrames  = {}
 
-    -- Если не нашли — ищем по всему Workspace
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "ScrollingFrame" and obj:FindFirstChild("SampleButton") then
-            return obj
-        end
-    end
-    return nil
-end
-
--- Ждём пока загрузится мир
-local scrollFrame
-local attempts = 0
-repeat
-    scrollFrame = findScrollingFrame()
-    if not scrollFrame then task.wait(1) end
-    attempts += 1
-until scrollFrame or attempts >= 30
-
-if not scrollFrame then
-    warn("[Stand] ScrollingFrame не найден в Workspace после 30 секунд!")
-    return
-end
-
--- Подключить кнопку геймпасса
+-- Подключить одну кнопку геймпасса
 local function connectButton(btn)
-    if not (btn:IsA("TextButton") or btn:IsA("ImageButton") or btn:IsA("Frame")) then return end
+    if connectedButtons[btn] then return end
+    if not (btn:IsA("TextButton") or btn:IsA("ImageButton")) then return end
     if btn.Name == "SampleButton" then return end
+
+    connectedButtons[btn] = true
 
     btn.MouseButton1Click:Connect(function()
         local gpId = btn:GetAttribute("GamepassId")
         if gpId then
+            print("[Stand] Покупка геймпасса:", gpId)
             MarketplaceService:PromptGamePassPurchase(player, gpId)
+        else
+            warn("[Stand] У кнопки нет атрибута GamepassId:", btn:GetFullName())
         end
     end)
 end
 
--- Подключить уже существующие
-for _, child in ipairs(scrollFrame:GetChildren()) do
-    connectButton(child)
+-- Подключить ВСЕ кнопки одного ScrollingFrame (текущие + будущие)
+local function connectScrollingFrame(sf)
+    if connectedFrames[sf] then return end
+    connectedFrames[sf] = true
+
+    for _, child in ipairs(sf:GetChildren()) do
+        connectButton(child)
+    end
+    sf.ChildAdded:Connect(connectButton)
+    print("[Stand] Подключён стенд:", sf:GetFullName())
 end
 
--- Подключать новые по мере появления
-scrollFrame.ChildAdded:Connect(connectButton)`;
+-- Сканируем Workspace и находим ВСЕ стенды (а не только первый)
+local function scanWorkspace()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("ScrollingFrame")
+           and obj.Name == "ScrollingFrame"
+           and obj:FindFirstChild("SampleButton") then
+            connectScrollingFrame(obj)
+        end
+    end
+end
+
+-- Слушаем появление новых стендов в Workspace
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("ScrollingFrame") and obj.Name == "ScrollingFrame" then
+        task.spawn(function()
+            local sample = obj:WaitForChild("SampleButton", 10)
+            if sample then connectScrollingFrame(obj) end
+        end)
+    end
+end)
+
+-- Сразу + повторное сканирование на случай поздней прогрузки
+scanWorkspace()
+task.delay(2,  scanWorkspace)
+task.delay(5,  scanWorkspace)
+task.delay(10, scanWorkspace)
+
+print("[Stand] LocalScript загружен")`;
 
 function CopyButton({ text, label = "Копировать" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
