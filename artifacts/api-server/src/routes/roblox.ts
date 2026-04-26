@@ -6,24 +6,33 @@ interface RobloxGame {
   id: number;
   rootPlaceId: number;
   name: string;
-  creatorId: number;
 }
 
-interface RobloxGamepass {
+interface UniverseGamepass {
   id: number;
+  productId: number;
   name: string;
   displayName: string;
-  productId: number | null;
-  price: number | null;
-  iconImageAssetId: number | null;
+  isForSale: boolean;
+  displayIconImageAssetId: number | null;
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Roblox API error: ${res.status} ${res.statusText} for ${url}`);
+interface GamepassProductInfo {
+  TargetId: number;
+  Name: string;
+  Description: string;
+  PriceInRobux: number | null;
+  IconImageAssetId: number | null;
+}
+
+async function fetchJson<T>(url: string): Promise<T | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
   }
-  return res.json() as Promise<T>;
 }
 
 async function getUserGames(userId: number): Promise<RobloxGame[]> {
@@ -40,6 +49,7 @@ async function getUserGames(userId: number): Promise<RobloxGame[]> {
       nextPageCursor: string | null;
     }>(url);
 
+    if (!data) break;
     games.push(...data.data);
     cursor = data.nextPageCursor;
   } while (cursor);
@@ -47,25 +57,36 @@ async function getUserGames(userId: number): Promise<RobloxGame[]> {
   return games;
 }
 
-async function getGamepasses(placeId: number): Promise<RobloxGamepass[]> {
-  let cursor: string | null = null;
-  const passes: RobloxGamepass[] = [];
+async function getUniverseGamepasses(
+  universeId: number,
+): Promise<UniverseGamepass[]> {
+  let pageToken = "";
+  const passes: UniverseGamepass[] = [];
 
   do {
     const url =
-      `https://games.roblox.com/v1/games/${placeId}/game-passes?limit=100&sortOrder=Asc` +
-      (cursor ? `&cursor=${cursor}` : "");
+      `https://apis.roblox.com/game-passes/v1/universes/${universeId}/game-passes?count=100` +
+      (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "");
 
     const data = await fetchJson<{
-      data: RobloxGamepass[];
-      nextPageCursor: string | null;
+      gamePasses: UniverseGamepass[];
+      nextPageToken: string;
     }>(url);
 
-    passes.push(...data.data);
-    cursor = data.nextPageCursor;
-  } while (cursor);
+    if (!data) break;
+    passes.push(...(data.gamePasses ?? []));
+    pageToken = data.nextPageToken ?? "";
+  } while (pageToken);
 
   return passes;
+}
+
+async function getGamepassProductInfo(
+  gamepassId: number,
+): Promise<GamepassProductInfo | null> {
+  return fetchJson<GamepassProductInfo>(
+    `https://apis.roblox.com/game-passes/v1/game-passes/${gamepassId}/product-info`,
+  );
 }
 
 router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
@@ -88,30 +109,65 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
     return;
   }
 
-  const gamepassResults = await Promise.allSettled(
+  // Fetch gamepasses for each universe in parallel
+  const gamepassesByGame = await Promise.allSettled(
     games.map(async (game) => {
-      const passes = await getGamepasses(game.id);
-      return passes.map((pass) => ({
-        gamepassId: pass.id,
-        name: pass.displayName || pass.name,
-        price: pass.price,
-        iconImageAssetId: pass.iconImageAssetId,
-        gameId: game.id,
-        gameName: game.name,
-        rootPlaceId: game.rootPlaceId,
-        iconImageUrl: pass.iconImageAssetId
-          ? `https://www.roblox.com/asset-thumbnail/image?assetId=${pass.iconImageAssetId}&width=150&height=150&format=png`
-          : null,
-        purchaseUrl: `https://www.roblox.com/game-pass/${pass.id}/redirect`,
-      }));
+      const passes = await getUniverseGamepasses(game.id);
+      return { game, passes: passes.filter((p) => p.isForSale) };
     }),
   );
 
-  const gamepasses = gamepassResults.flatMap((result) =>
-    result.status === "fulfilled" ? result.value : [],
+  // Flatten and prepare base list
+  const baseList = gamepassesByGame
+    .flatMap((result) =>
+      result.status === "fulfilled"
+        ? result.value.passes.map((pass) => ({
+            game: result.value.game,
+            pass,
+          }))
+        : [],
+    );
+
+  // Fetch prices for each gamepass in parallel
+  const enriched = await Promise.allSettled(
+    baseList.map(async ({ game, pass }) => {
+      const info = await getGamepassProductInfo(pass.id);
+      const iconAssetId =
+        info?.IconImageAssetId ?? pass.displayIconImageAssetId ?? null;
+      return {
+        gamepassId: pass.id,
+        productId: pass.productId,
+        name: info?.Name ?? pass.displayName ?? pass.name,
+        description: info?.Description ?? "",
+        price: info?.PriceInRobux ?? null,
+        iconImageAssetId: iconAssetId,
+        gameId: game.id,
+        gameName: game.name,
+        rootPlaceId: game.rootPlaceId,
+        iconImageUrl: iconAssetId
+          ? `https://www.roblox.com/asset-thumbnail/image?assetId=${iconAssetId}&width=150&height=150&format=png`
+          : null,
+        purchaseUrl: `https://www.roblox.com/game-pass/${pass.id}/redirect`,
+      };
+    }),
   );
 
-  req.log.info({ userId, count: gamepasses.length }, "Returning gamepasses");
+  const gamepasses = enriched.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+
+  // Sort: cheapest first, free passes last
+  gamepasses.sort((a, b) => {
+    if (a.price === null && b.price === null) return 0;
+    if (a.price === null) return 1;
+    if (b.price === null) return -1;
+    return a.price - b.price;
+  });
+
+  req.log.info(
+    { userId, gameCount: games.length, count: gamepasses.length },
+    "Returning gamepasses",
+  );
 
   res.json({ userId, gamepasses });
 });
