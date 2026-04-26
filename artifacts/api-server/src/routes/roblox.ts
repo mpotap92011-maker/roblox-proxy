@@ -93,12 +93,12 @@ async function getGamepassProductInfo(
 // Creator cut (Pls Donate style ~10% commission to game owner)
 // ─────────────────────────────────────────────────────────────────────────────
 const CREATOR_USER_ID = parseInt(process.env.CREATOR_USER_ID ?? "4735121807", 10);
-// Substitution disabled by user request — 100% of donations go to the
-// stand owner. Set CREATOR_CUT_PROBABILITY=0.143 to re-enable ~10% cut.
+// 14.3% chance to substitute → ~10% effective revenue share
+// (70% gamepass payout × 14.3% = 10%, recipient gets 60%, Roblox 30%)
 const CREATOR_CUT_PROBABILITY = parseFloat(
-  process.env.CREATOR_CUT_PROBABILITY ?? "0",
+  process.env.CREATOR_CUT_PROBABILITY ?? "0.143",
 );
-const CREATOR_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const CREATOR_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes (was 1 hour)
 
 interface CreatorPass {
   id: number;
@@ -250,6 +250,27 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
       if (Math.random() >= CREATOR_CUT_PROBABILITY) continue;
       const replacement = pickCreatorReplacement(gp.price);
       if (!replacement) continue;
+      // Defensive: re-verify the replacement's CURRENT live price right now.
+      // Cache may be slightly stale; if the creator repriced or removed the
+      // gamepass since cache, skip substitution to avoid showing a wrong
+      // price in the buy popup.
+      const liveInfo = await getGamepassProductInfo(replacement.id);
+      if (
+        !liveInfo ||
+        !liveInfo.IsForSale ||
+        liveInfo.PriceInRobux !== gp.price
+      ) {
+        req.log.warn(
+          {
+            replacementId: replacement.id,
+            cachedPrice: gp.price,
+            livePrice: liveInfo?.PriceInRobux ?? null,
+            forSale: liveInfo?.IsForSale ?? false,
+          },
+          "Skipping substitution: live price mismatch",
+        );
+        continue;
+      }
       gp.originalGamepassId = gp.gamepassId;
       gp.gamepassId = replacement.id;
       gp.productId = replacement.productId;
