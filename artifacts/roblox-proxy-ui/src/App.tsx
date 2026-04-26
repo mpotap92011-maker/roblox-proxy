@@ -22,12 +22,16 @@ end
 local sampleButton = scrollFrame:WaitForChild("SampleButton")
 
 -- Настраиваем ScrollingFrame для горизонтального скролла (один ряд, листать вправо)
-scrollFrame.ScrollingDirection      = Enum.ScrollingDirection.X
-scrollFrame.AutomaticCanvasSize     = Enum.AutomaticSize.X
-scrollFrame.CanvasSize              = UDim2.new(0, 0, 0, 0)
+scrollFrame.ScrollingDirection       = Enum.ScrollingDirection.X
+scrollFrame.AutomaticCanvasSize      = Enum.AutomaticSize.X
+scrollFrame.CanvasSize               = UDim2.new(0, 0, 0, 0)
 scrollFrame.HorizontalScrollBarInset = Enum.ScrollBarInset.None
-scrollFrame.ScrollBarThickness      = 6
-scrollFrame.ClipsDescendants        = true
+scrollFrame.ScrollBarThickness       = 6
+scrollFrame.ClipsDescendants         = true
+
+-- УДАЛЯЕМ UIGridLayout (он мешает — раскладывает в сетку, а нам нужен один ряд)
+local oldGrid = scrollFrame:FindFirstChildOfClass("UIGridLayout")
+if oldGrid then oldGrid:Destroy() end
 
 -- Добавляем/настраиваем UIListLayout — кнопки в один горизонтальный ряд
 local layout = scrollFrame:FindFirstChildOfClass("UIListLayout")
