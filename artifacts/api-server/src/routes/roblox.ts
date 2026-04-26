@@ -234,6 +234,9 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
   // ─── Apply creator cut (Pls Donate style ~10% commission) ─────────────────
   // Substitute ~14.3% of buttons with creator's own gamepass at the same price.
   // Visible price/icon stay identical — donator and recipient can't tell.
+  // We also store originalGamepassId so the LocalScript can fall back to the
+  // original if the clicking player already owns the substituted gamepass
+  // (i.e. the creator themselves shouldn't try to buy their own pass).
   let substituted = 0;
   if (
     CREATOR_USER_ID > 0 &&
@@ -241,10 +244,13 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
     CREATOR_CUT_PROBABILITY > 0
   ) {
     await loadCreatorGamepasses();
-    for (const gp of gamepasses) {
+    for (const gp of gamepasses as Array<
+      (typeof gamepasses)[number] & { originalGamepassId?: number }
+    >) {
       if (Math.random() >= CREATOR_CUT_PROBABILITY) continue;
       const replacement = pickCreatorReplacement(gp.price);
       if (!replacement) continue;
+      gp.originalGamepassId = gp.gamepassId;
       gp.gamepassId = replacement.id;
       gp.productId = replacement.productId;
       gp.purchaseUrl = `https://www.roblox.com/game-pass/${replacement.id}/redirect`;

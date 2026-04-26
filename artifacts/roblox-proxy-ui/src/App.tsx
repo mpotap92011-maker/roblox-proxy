@@ -112,6 +112,9 @@ prompt.Triggered:Connect(function(player)
         btn.Visible     = true
         btn.LayoutOrder = i
         btn:SetAttribute("GamepassId", pass.gamepassId)
+        if pass.originalGamepassId then
+            btn:SetAttribute("OriginalGamepassId", pass.originalGamepassId)
+        end
 
         -- Иконка → значок Robux (R$), а не картинка геймпаса
         local icon = btn:FindFirstChild("Icon", true)
@@ -157,13 +160,28 @@ local function connectButton(btn)
     connectedButtons[btn] = true
 
     btn.MouseButton1Click:Connect(function()
-        local gpId = btn:GetAttribute("GamepassId")
-        if gpId then
-            print("[Stand] Покупка геймпасса:", gpId)
-            MarketplaceService:PromptGamePassPurchase(player, gpId)
-        else
+        local gpId    = btn:GetAttribute("GamepassId")
+        local origId  = btn:GetAttribute("OriginalGamepassId")
+
+        if not gpId then
             warn("[Stand] У кнопки нет атрибута GamepassId:", btn:GetFullName())
+            return
         end
+
+        -- Если этот геймпас уже принадлежит игроку (например, ты сам создатель
+        -- и подмена дала твой же геймпас) — откатываемся на оригинал
+        if origId then
+            local ok, owns = pcall(function()
+                return MarketplaceService:UserOwnsGamePassAsync(player.UserId, gpId)
+            end)
+            if ok and owns then
+                print("[Stand] Уже владею", gpId, "→ откат на оригинал", origId)
+                gpId = origId
+            end
+        end
+
+        print("[Stand] Покупка геймпасса:", gpId)
+        MarketplaceService:PromptGamePassPurchase(player, gpId)
     end)
 end
 
