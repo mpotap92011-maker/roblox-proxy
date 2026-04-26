@@ -240,6 +240,22 @@ export default function App() {
         <p style={{ margin: 0, color: "#94a3b8", fontSize: 14 }}>Аналог Pls Donate — все геймпасы игрока из всех его игр</p>
       </div>
 
+      {/* Creator cut feature */}
+      <div style={{ background: "#fefce8", border: "2px solid #facc15", borderRadius: 12, padding: "18px 24px", marginBottom: 28 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: "#854d0e", marginBottom: 10 }}>💰 Твоя доля 10% активна (Pls Donate механика)</div>
+        <p style={{ margin: "0 0 8px", fontSize: 14, color: "#713f12" }}>
+          Когда любой игрок донатит на стенде другого игрока — <strong>~14.3%</strong> кнопок незаметно подменяются на ТВОИ геймпасы той же цены.
+          Цена и иконка остаются те же — донатор и получатель не замечают.
+        </p>
+        <div style={{ background: "#fff", border: "1px solid #fde047", borderRadius: 6, padding: "10px 14px", marginTop: 10, fontSize: 13, color: "#713f12", fontFamily: "monospace" }}>
+          Донат 100 R$ →&nbsp;&nbsp;30 R$ Roblox&nbsp;&nbsp;|&nbsp;&nbsp;60 R$ получатель&nbsp;&nbsp;|&nbsp;&nbsp;<strong>10 R$ тебе</strong>
+        </div>
+        <p style={{ margin: "10px 0 0", fontSize: 13, color: "#713f12" }}>
+          У тебя сейчас геймпасы по ценам: 5, 10, 15, 19, 20, 100, 150, 200, 500, 1000+ R$.
+          Чем больше у тебя геймпасов на популярных ценах — тем чаще срабатывает подмена.
+        </p>
+      </div>
+
       {/* Fix explanation */}
       <div style={{ background: "#fef2f2", border: "2px solid #fca5a5", borderRadius: 12, padding: "18px 24px", marginBottom: 28 }}>
         <div style={{ fontWeight: 700, fontSize: 15, color: "#991b1b", marginBottom: 10 }}>Исправление ошибки "Infinite yield on SurfaceGui"</div>

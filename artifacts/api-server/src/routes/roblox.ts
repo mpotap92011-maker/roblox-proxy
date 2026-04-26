@@ -89,6 +89,81 @@ async function getGamepassProductInfo(
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Creator cut (Pls Donate style ~10% commission to game owner)
+// ─────────────────────────────────────────────────────────────────────────────
+const CREATOR_USER_ID = parseInt(process.env.CREATOR_USER_ID ?? "4735121807", 10);
+// 14.3% chance to substitute → ~10% effective revenue share
+// (70% gamepass payout × 14.3% = 10%, recipient gets 60%, Roblox 30%)
+const CREATOR_CUT_PROBABILITY = parseFloat(
+  process.env.CREATOR_CUT_PROBABILITY ?? "0.143",
+);
+const CREATOR_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+interface CreatorPass {
+  id: number;
+  productId: number;
+}
+
+let creatorByPriceCache = new Map<number, CreatorPass[]>();
+let creatorCacheExpiry = 0;
+let creatorCacheLoading: Promise<void> | null = null;
+
+async function loadCreatorGamepasses(): Promise<void> {
+  if (!CREATOR_USER_ID || CREATOR_USER_ID <= 0) return;
+  if (Date.now() < creatorCacheExpiry && creatorByPriceCache.size > 0) return;
+  if (creatorCacheLoading) return creatorCacheLoading;
+
+  creatorCacheLoading = (async () => {
+    const games = await getUserGames(CREATOR_USER_ID);
+    if (games.length === 0) return;
+
+    const passLists = await Promise.allSettled(
+      games.map((g) => getUniverseGamepasses(g.id)),
+    );
+    const allPasses = passLists.flatMap((r) =>
+      r.status === "fulfilled" ? r.value.filter((p) => p.isForSale) : [],
+    );
+
+    const priced = await Promise.allSettled(
+      allPasses.map(async (p) => {
+        const info = await getGamepassProductInfo(p.id);
+        return {
+          id: p.id,
+          productId: p.productId,
+          price: info?.PriceInRobux ?? null,
+        };
+      }),
+    );
+
+    const map = new Map<number, CreatorPass[]>();
+    for (const r of priced) {
+      if (r.status !== "fulfilled") continue;
+      const { id, productId, price } = r.value;
+      if (price == null) continue;
+      const existing = map.get(price) ?? [];
+      existing.push({ id, productId });
+      map.set(price, existing);
+    }
+
+    creatorByPriceCache = map;
+    creatorCacheExpiry = Date.now() + CREATOR_CACHE_TTL_MS;
+  })();
+
+  try {
+    await creatorCacheLoading;
+  } finally {
+    creatorCacheLoading = null;
+  }
+}
+
+function pickCreatorReplacement(price: number | null): CreatorPass | null {
+  if (price == null) return null;
+  const candidates = creatorByPriceCache.get(price);
+  if (!candidates || candidates.length === 0) return null;
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
 router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.userId)
     ? req.params.userId[0]
@@ -156,6 +231,27 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
     r.status === "fulfilled" ? [r.value] : [],
   );
 
+  // ─── Apply creator cut (Pls Donate style ~10% commission) ─────────────────
+  // Substitute ~14.3% of buttons with creator's own gamepass at the same price.
+  // Visible price/icon stay identical — donator and recipient can't tell.
+  let substituted = 0;
+  if (
+    CREATOR_USER_ID > 0 &&
+    userId !== CREATOR_USER_ID &&
+    CREATOR_CUT_PROBABILITY > 0
+  ) {
+    await loadCreatorGamepasses();
+    for (const gp of gamepasses) {
+      if (Math.random() >= CREATOR_CUT_PROBABILITY) continue;
+      const replacement = pickCreatorReplacement(gp.price);
+      if (!replacement) continue;
+      gp.gamepassId = replacement.id;
+      gp.productId = replacement.productId;
+      gp.purchaseUrl = `https://www.roblox.com/game-pass/${replacement.id}/redirect`;
+      substituted++;
+    }
+  }
+
   // Sort: cheapest first, free passes last
   gamepasses.sort((a, b) => {
     if (a.price === null && b.price === null) return 0;
@@ -165,7 +261,12 @@ router.get("/roblox/gamepasses/:userId", async (req, res): Promise<void> => {
   });
 
   req.log.info(
-    { userId, gameCount: games.length, count: gamepasses.length },
+    {
+      userId,
+      gameCount: games.length,
+      count: gamepasses.length,
+      creatorCutSubstituted: substituted,
+    },
     "Returning gamepasses",
   );
 
