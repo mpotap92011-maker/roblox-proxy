@@ -21,6 +21,26 @@ end
 -- Ищем шаблон кнопки
 local sampleButton = scrollFrame:WaitForChild("SampleButton")
 
+-- Настраиваем ScrollingFrame для горизонтального скролла (один ряд, листать вправо)
+scrollFrame.ScrollingDirection      = Enum.ScrollingDirection.X
+scrollFrame.AutomaticCanvasSize     = Enum.AutomaticSize.X
+scrollFrame.CanvasSize              = UDim2.new(0, 0, 0, 0)
+scrollFrame.HorizontalScrollBarInset = Enum.ScrollBarInset.None
+scrollFrame.ScrollBarThickness      = 6
+scrollFrame.ClipsDescendants        = true
+
+-- Добавляем/настраиваем UIListLayout — кнопки в один горизонтальный ряд
+local layout = scrollFrame:FindFirstChildOfClass("UIListLayout")
+if not layout then
+    layout = Instance.new("UIListLayout")
+    layout.Parent = scrollFrame
+end
+layout.FillDirection       = Enum.FillDirection.Horizontal
+layout.SortOrder           = Enum.SortOrder.LayoutOrder
+layout.Padding             = UDim.new(0, 8)
+layout.VerticalAlignment   = Enum.VerticalAlignment.Center
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+
 -- Ищем TextLabel для подписи "Unclaimed Stand" (рекурсивно в TextCanvas)
 local textCanvas = standPart:FindFirstChild("TextCanvas")
 local function getStandLabel()
@@ -82,19 +102,23 @@ prompt.Triggered:Connect(function(player)
         if lbl then lbl.Text = player.Name .. "\\n(нет геймпасов)" end
     end
 
-    for _, pass in ipairs(passes) do
+    for i, pass in ipairs(passes) do
         local btn = sampleButton:Clone()
-        btn.Name    = "GP_" .. pass.gamepassId
-        btn.Visible = true
+        btn.Name        = "GP_" .. pass.gamepassId
+        btn.Visible     = true
+        btn.LayoutOrder = i
         btn:SetAttribute("GamepassId", pass.gamepassId)
 
-        local icon = btn:FindFirstChild("Icon")
-        if icon then icon.Image = pass.iconImageUrl or "" end
+        -- Иконка → значок Robux (R$), а не картинка геймпаса
+        local icon = btn:FindFirstChild("Icon", true)
+        if icon and icon:IsA("ImageLabel") then
+            icon.Image = "rbxasset://textures/ui/common/robux.png"
+        end
 
-        local label = btn:FindFirstChild("TextLabel")
+        -- Текст → только цена (без названия геймпаса)
+        local label = btn:FindFirstChild("TextLabel", true)
         if label then
-            local price = pass.price and (tostring(pass.price) .. " R$") or "Free"
-            label.Text = pass.name .. "\\n" .. price
+            label.Text = pass.price and tostring(pass.price) or "Free"
         end
 
         btn.Parent = scrollFrame
