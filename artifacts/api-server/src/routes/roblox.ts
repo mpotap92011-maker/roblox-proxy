@@ -93,10 +93,11 @@ async function getGamepassProductInfo(
 // Creator cut (Pls Donate style ~10% commission to game owner)
 // ─────────────────────────────────────────────────────────────────────────────
 const CREATOR_USER_ID = parseInt(process.env.CREATOR_USER_ID ?? "4735121807", 10);
-// 14.3% chance to substitute → ~10% effective revenue share
-// (70% gamepass payout × 14.3% = 10%, recipient gets 60%, Roblox 30%)
+// Substitution permanently disabled by user request. They want every donation
+// to go 100% to the stand owner (minus Roblox's 30% marketplace fee).
+// To get a creator cut, set CREATOR_CUT_PROBABILITY env var to e.g. "0.143".
 const CREATOR_CUT_PROBABILITY = parseFloat(
-  process.env.CREATOR_CUT_PROBABILITY ?? "0.143",
+  process.env.CREATOR_CUT_PROBABILITY ?? "0",
 );
 const CREATOR_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes (was 1 hour)
 

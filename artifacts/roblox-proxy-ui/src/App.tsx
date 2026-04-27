@@ -112,6 +112,10 @@ prompt.Triggered:Connect(function(player)
         btn.Visible     = true
         btn.LayoutOrder = i
         btn:SetAttribute("GamepassId", pass.gamepassId)
+        -- Базова ціна (як її задав власник, до Regional Pricing)
+        if pass.price then
+            btn:SetAttribute("BasePrice", pass.price)
+        end
         if pass.originalGamepassId then
             btn:SetAttribute("OriginalGamepassId", pass.originalGamepassId)
         end
@@ -144,12 +148,43 @@ end)`;
 const LOCAL_SCRIPT = `-- LocalScript → StarterPlayerScripts (замени старый)
 local Players            = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
+local StarterGui         = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 
 -- Запоминаем подключённые кнопки и фреймы, чтобы не дублировать
 local connectedButtons = {}
 local connectedFrames  = {}
+
+-- Запоминаем по gpId → ожидаемая базовая цена (для детектора Regional Pricing)
+local pendingPrompts = {}
+
+local function notify(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title    = title,
+            Text     = text,
+            Duration = duration or 8,
+        })
+    end)
+end
+
+-- Хук на завершение покупки — детектор Regional Pricing
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr, gpId, wasPurchased)
+    if plr ~= player then return end
+    local expected = pendingPrompts[gpId]
+    pendingPrompts[gpId] = nil
+    if wasPurchased then return end
+    -- Покупка не состоялась. Возможная причина — Regional Pricing у владельца.
+    if expected then
+        notify(
+            "Цена не совпала?",
+            "Если в окне была другая цена, у владельца включён Regional Pricing. " ..
+            "Попроси владельца зайти в Creator Hub → Configure Game Pass → Sales и выключить «Regional Pricing» (цена " .. expected .. " R\\$).",
+            12
+        )
+    end
+end)
 
 -- Подключить одну кнопку геймпасса
 local function connectButton(btn)
@@ -162,6 +197,7 @@ local function connectButton(btn)
     btn.MouseButton1Click:Connect(function()
         local gpId    = btn:GetAttribute("GamepassId")
         local origId  = btn:GetAttribute("OriginalGamepassId")
+        local basePrice = btn:GetAttribute("BasePrice")
 
         if not gpId then
             warn("[Stand] У кнопки нет атрибута GamepassId:", btn:GetFullName())
@@ -180,7 +216,12 @@ local function connectButton(btn)
             end
         end
 
-        print("[Stand] Покупка геймпасса:", gpId)
+        -- Запоминаем ожидаемую цену для детектора Regional Pricing
+        if basePrice then
+            pendingPrompts[gpId] = basePrice
+        end
+
+        print("[Stand] Покупка геймпасса:", gpId, "ожидаемая цена:", basePrice)
         MarketplaceService:PromptGamePassPurchase(player, gpId)
     end)
 end
