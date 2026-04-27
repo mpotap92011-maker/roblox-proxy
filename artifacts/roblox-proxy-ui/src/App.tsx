@@ -164,26 +164,21 @@ local function notify(title, text, duration)
         StarterGui:SetCore("SendNotification", {
             Title    = title,
             Text     = text,
-            Duration = duration or 8,
+            Duration = duration or 10,
         })
     end)
 end
 
--- Хук на завершение покупки — детектор Regional Pricing
+local function regionalPricingMessage(basePrice, localPrice)
+    return "This gamepass uses Regional Pricing (base " .. basePrice ..
+        " R\\$, your region " .. localPrice .. " R\\$). " ..
+        "Ask the owner to disable Regional Pricing in Creator Hub → Configure Game Pass → Sales."
+end
+
+-- Бэкап-детектор: если pre-check почему-то не сработал и игрок закрыл попап
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr, gpId, wasPurchased)
     if plr ~= player then return end
-    local expected = pendingPrompts[gpId]
     pendingPrompts[gpId] = nil
-    if wasPurchased then return end
-    -- Покупка не состоялась. Возможная причина — Regional Pricing у владельца.
-    if expected then
-        notify(
-            "Цена не совпала?",
-            "Если в окне была другая цена, у владельца включён Regional Pricing. " ..
-            "Попроси владельца зайти в Creator Hub → Configure Game Pass → Sales и выключить «Regional Pricing» (цена " .. expected .. " R\\$).",
-            12
-        )
-    end
 end)
 
 -- Подключить одну кнопку геймпасса
@@ -204,8 +199,7 @@ local function connectButton(btn)
             return
         end
 
-        -- Если этот геймпас уже принадлежит игроку (например, ты сам создатель
-        -- и подмена дала твой же геймпас) — откатываемся на оригинал
+        -- Если этот геймпас уже принадлежит игроку — откатываемся на оригинал
         if origId then
             local ok, owns = pcall(function()
                 return MarketplaceService:UserOwnsGamePassAsync(player.UserId, gpId)
@@ -216,8 +210,22 @@ local function connectButton(btn)
             end
         end
 
-        -- Запоминаем ожидаемую цену для детектора Regional Pricing
+        -- Pre-check: спрашиваем у Roblox локальную цену для этого игрока
+        -- (на клиенте GetProductInfo часто возвращает уже Regional Price)
         if basePrice then
+            local ok, info = pcall(function()
+                return MarketplaceService:GetProductInfo(gpId, Enum.InfoType.GamePass)
+            end)
+            if ok and info and info.PriceInRobux and info.PriceInRobux ~= basePrice then
+                warn("[Stand] Regional Pricing detected: base=" .. basePrice ..
+                     " local=" .. info.PriceInRobux)
+                notify(
+                    "Regional Pricing detected",
+                    regionalPricingMessage(basePrice, info.PriceInRobux),
+                    12
+                )
+                return  -- НЕ открываем попап
+            end
             pendingPrompts[gpId] = basePrice
         end
 
